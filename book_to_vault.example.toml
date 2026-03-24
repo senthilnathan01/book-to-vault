@@ -1,0 +1,31 @@
+[book]
+slug = "your_book_slug"
+title = "Your Book Title"
+author = "Book Author"
+
+[vault]
+path = "/absolute/path/to/your/target-vault"
+allowed_dirs = [
+  "01_books/your_book_slug/",
+  "02_concepts/",
+]
+
+[naming]
+book_index = "book_index.md"
+global_working_memory = "global_working_memory.md"
+chapter_summary = "chapter_summary.md"
+chapter_dir_format = "chapter_{chapter_number:02d}"
+section_note_format = "section_{section_number:02d}_note.md"
+
+[workspace]
+exports_dir = "data/exports"
+processed_dir = "data/processed"
+
+[behavior]
+dry_run = false
+global_word_hard_max = 1200
+
+[pdf]
+min_average_chars_per_page = 250
+fallback_chunk_word_count = 1800
+max_heading_words = 14
