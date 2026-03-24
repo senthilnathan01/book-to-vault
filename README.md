@@ -10,8 +10,8 @@
 
 V1 supports the full manual study workflow:
 
-1. Prepare chat-ready section files from a technical PDF.
-2. Study one section in ChatGPT or Claude.
+1. Prepare chat-ready chapter files from a technical PDF.
+2. Study one chapter in ChatGPT or Claude.
 3. Save the exported markdown locally.
 4. Ingest that export into the target vault repo as:
    - `section_note.md` style section memory
@@ -39,7 +39,7 @@ Copy [`book_to_vault.example.toml`](/Users/tsn/Documents/book-to-vault/book_to_v
 - vault path
 - allowed target directories
 - naming conventions
-- workspace directories for exports and processed section files
+- workspace directories for exports and processed chapter files
 - optional dry-run behavior
 - PDF chunking thresholds
 
@@ -69,24 +69,29 @@ This creates, only inside the allowed vault folders:
 - `01_books/<book_slug>/chapter_XX/`
 - `02_concepts/`
 
-### Prepare chat-ready section files from a PDF
+### Prepare chat-ready chapter files from a PDF
 
 ```bash
 book-to-vault inspect-pdf-structure --pdf-path /path/to/book.pdf
 book-to-vault prepare-sections --pdf-path /path/to/book.pdf
 ```
 
-Prepared section files are written inside this app repo, not the vault repo:
+Prepared chapter files are written inside this app repo, not the vault repo:
 
 - `data/processed/`
 
 Each generated file includes:
 
 - book/author metadata
-- inferred chapter and section identifiers
+- inferred chapter identifiers
 - source page range
 - chunk id
-- clean extracted text intended to be paired with `global_working_memory.md` during study chats
+- clean extracted chapter text intended to be paired with `global_working_memory.md` during study chats
+
+The output is flat, with one file per chapter when chapter boundaries are detected:
+
+- `data/processed/chapter01.md`
+- `data/processed/chapter02.md`
 
 If the PDF is image-based or text extraction is too poor, the command fails clearly and tells you OCR is needed.
 
@@ -141,7 +146,7 @@ book-to-vault list-book-state
 The intended loop is:
 
 1. Run `prepare-sections` on a book PDF.
-2. Choose one generated section file from `data/processed/`.
+2. Choose one generated chapter file from `data/processed/`.
 3. Paste that file together with vault `global_working_memory.md` into ChatGPT or Claude.
 4. Do the interactive study session.
 5. Save the final exported markdown into `data/exports/`.
@@ -149,9 +154,10 @@ The intended loop is:
 
 ## Intermediate vs final outputs
 
-Intermediate processed section files live in this repo:
+Intermediate processed chapter files live in this repo:
 
-- `data/processed/<book_slug>/...`
+- `data/processed/chapter01.md`
+- `data/processed/chapter02.md`
 
 Manual export files also live in this repo:
 

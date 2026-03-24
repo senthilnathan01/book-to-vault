@@ -1,14 +1,14 @@
-"""PDF inspection and section-preparation pipeline."""
+"""PDF inspection and chapter-preparation pipeline."""
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 import re
 
 from .config import AppConfig
 from .errors import PdfExtractionError
-from .markdown_tools import dump_frontmatter, slugify, truncate_words, word_count
+from .markdown_tools import dump_frontmatter, truncate_words, word_count
 from .models import HeadingCandidate, PdfInspectionReport, PdfPage, PreparedChunk
 
 CHAPTER_RE = re.compile(r"^(chapter|chap\.)\s+(\d+)\s*[:.\-]?\s*(.*)$", re.IGNORECASE)
@@ -239,13 +239,6 @@ def _parse_chapter(line: str) -> tuple[int | None, str | None]:
     return number, title or f"Chapter {number}"
 
 
-def _parse_section(line: str, fallback_counter: int) -> tuple[str | None, str | None]:
-    match = SECTION_RE.match(line.strip())
-    if not match:
-        return None, None
-    return match.group(1), match.group(2).strip() or f"Section {fallback_counter}"
-
-
 def _finalize_chunk(
     chunks: list[PreparedChunk],
     chunk_id: str,
@@ -285,10 +278,7 @@ def _chunk_by_headings(pages: list[PdfPage], report: PdfInspectionReport, config
     current_lines: list[str] = []
     current_chapter_number: int | None = None
     current_chapter_title: str | None = None
-    current_section_number: str | None = None
-    current_section_title: str | None = None
     current_page_start: int = 1
-    section_counter_by_chapter: dict[int | None, int] = defaultdict(int)
 
     for page in pages:
         lines = page.text.splitlines()
@@ -296,14 +286,14 @@ def _chunk_by_headings(pages: list[PdfPage], report: PdfInspectionReport, config
             heading = headings_by_position.get((page.page_number, index))
             if heading and heading.kind == "chapter":
                 if current_lines:
-                    chunk_id = _chunk_id(current_chapter_number, current_section_number, len(chunks) + 1)
+                    chunk_id = _chunk_id(current_chapter_number, None, len(chunks) + 1)
                     _finalize_chunk(
                         chunks,
                         chunk_id=chunk_id,
                         chapter_number=current_chapter_number,
                         chapter_title=current_chapter_title,
-                        section_number=current_section_number,
-                        section_title=current_section_title,
+                        section_number=None,
+                        section_title=None,
                         page_start=current_page_start,
                         page_end=page.page_number,
                         lines=current_lines,
@@ -311,43 +301,18 @@ def _chunk_by_headings(pages: list[PdfPage], report: PdfInspectionReport, config
                     )
                     current_lines = []
                 current_chapter_number, current_chapter_title = _parse_chapter(line)
-                current_section_number = None
-                current_section_title = None
                 current_page_start = page.page_number
-                continue
-            if heading and heading.kind == "section":
-                if current_lines:
-                    chunk_id = _chunk_id(current_chapter_number, current_section_number, len(chunks) + 1)
-                    _finalize_chunk(
-                        chunks,
-                        chunk_id=chunk_id,
-                        chapter_number=current_chapter_number,
-                        chapter_title=current_chapter_title,
-                        section_number=current_section_number,
-                        section_title=current_section_title,
-                        page_start=current_page_start,
-                        page_end=page.page_number,
-                        lines=current_lines,
-                        confidence=report.confidence,
-                    )
-                    current_lines = []
-                section_counter_by_chapter[current_chapter_number] += 1
-                current_section_number, parsed_title = _parse_section(line, section_counter_by_chapter[current_chapter_number])
-                current_section_title = parsed_title or f"Section {section_counter_by_chapter[current_chapter_number]}"
-                current_page_start = page.page_number
-                current_lines.append(line.strip())
-                continue
             current_lines.append(line)
 
     if current_lines:
-        chunk_id = _chunk_id(current_chapter_number, current_section_number, len(chunks) + 1)
+        chunk_id = _chunk_id(current_chapter_number, None, len(chunks) + 1)
         _finalize_chunk(
             chunks,
             chunk_id=chunk_id,
             chapter_number=current_chapter_number,
             chapter_title=current_chapter_title,
-            section_number=current_section_number,
-            section_title=current_section_title,
+            section_number=None,
+            section_title=None,
             page_start=current_page_start,
             page_end=pages[-1].page_number,
             lines=current_lines,
@@ -358,10 +323,8 @@ def _chunk_by_headings(pages: list[PdfPage], report: PdfInspectionReport, config
 
 
 def _chunk_id(chapter_number: int | None, section_number: str | None, fallback_index: int) -> str:
-    if chapter_number is not None and section_number is not None:
-        return f"ch{chapter_number:02d}_sec{slugify(section_number)}"
     if chapter_number is not None:
-        return f"ch{chapter_number:02d}_chunk{fallback_index:02d}"
+        return f"chapter_{chapter_number:02d}"
     return f"chunk_{fallback_index:02d}"
 
 
@@ -389,7 +352,7 @@ def _fallback_chunks(pages: list[PdfPage], config: AppConfig) -> list[PreparedCh
                     chapter_number=current_chapter_number,
                     chapter_title=current_chapter_title,
                     section_number=None,
-                    section_title=f"Chunk {chunk_index}",
+                    section_title=None,
                     page_start=current_page_start,
                     page_end=page.page_number,
                     lines=current_lines,
@@ -407,7 +370,7 @@ def _fallback_chunks(pages: list[PdfPage], config: AppConfig) -> list[PreparedCh
             chapter_number=current_chapter_number,
             chapter_title=current_chapter_title,
             section_number=None,
-            section_title=f"Chunk {chunk_index}",
+            section_title=None,
             page_start=current_page_start,
             page_end=pages[-1].page_number,
             lines=current_lines,
@@ -419,13 +382,11 @@ def _fallback_chunks(pages: list[PdfPage], config: AppConfig) -> list[PreparedCh
 def _render_prepared_chunk(book_title: str, author: str, chunk: PreparedChunk) -> str:
     frontmatter = dump_frontmatter(
         {
-            "note_type": "prepared_section",
+            "note_type": "prepared_chapter",
             "book_title": book_title,
             "book_author": author,
             "chapter_number": chunk.chapter_number or "",
             "chapter_title": chunk.chapter_title or "",
-            "section_number": chunk.section_number or "",
-            "section_title": chunk.section_title or "",
             "source_page_range": f"{chunk.page_start}-{chunk.page_end}",
             "chunk_id": chunk.chunk_id,
             "heading_confidence": chunk.heading_confidence,
@@ -438,14 +399,14 @@ def _render_prepared_chunk(book_title: str, author: str, chunk: PreparedChunk) -
         f"- Book: {book_title}",
         f"- Author: {author}",
         f"- Chapter number/title: {chunk.chapter_number or 'Unknown'} / {chunk.chapter_title or 'Unknown'}",
-        f"- Section number/title: {chunk.section_number or 'Fallback chunk'} / {chunk.section_title or 'Unknown'}",
+        f"- Chapter number/title: {chunk.chapter_number or 'Unknown'} / {chunk.chapter_title or 'Unknown'}",
         f"- Source page range: {chunk.page_start}-{chunk.page_end}",
         f"- Chunk id: {chunk.chunk_id}",
         f"- Heading confidence: {chunk.heading_confidence}",
         "",
         "> Pair this file with `global_working_memory.md` in ChatGPT or Claude during the study chat.",
         "",
-        "## Extracted Section Text",
+        "## Extracted Chapter Text",
         "",
         chunk.text.strip(),
         "",
@@ -454,16 +415,10 @@ def _render_prepared_chunk(book_title: str, author: str, chunk: PreparedChunk) -
 
 
 def _output_path_for_chunk(output_dir: Path, chunk: PreparedChunk, index: int) -> Path:
-    chapter_dir = output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
     if chunk.chapter_number is not None:
-        chapter_dir = output_dir / f"chapter_{chunk.chapter_number:02d}"
-    chapter_dir.mkdir(parents=True, exist_ok=True)
-
-    if chunk.section_number is not None:
-        file_name = f"section_{slugify(chunk.section_number)}.md"
-    else:
-        file_name = f"chunk_{index:02d}.md"
-    return chapter_dir / file_name
+        return output_dir / f"chapter{chunk.chapter_number:02d}.md"
+    return output_dir / f"chunk{index:02d}.md"
 
 
 def prepare_sections_from_pdf(
@@ -473,11 +428,11 @@ def prepare_sections_from_pdf(
     book_title: str,
     author: str,
 ) -> list[PreparedChunk]:
-    """Extract a PDF into chat-ready section files inside the app repo."""
+    """Extract a PDF into chat-ready chapter files inside the app repo."""
 
     pages, _ = extract_pdf_pages(pdf_path, config)
     report = inspect_pdf_structure(pdf_path, config, book_title=book_title, author=author)
-    if report.confidence in {"high", "medium"} and report.section_heading_count >= 1:
+    if report.chapter_heading_count >= 1:
         chunks = _chunk_by_headings(pages, report, config)
     else:
         chunks = _fallback_chunks(pages, config)

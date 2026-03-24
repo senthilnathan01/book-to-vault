@@ -186,13 +186,13 @@ def inspect_pdf_structure_command(
 
 @app.command("prepare-sections")
 def prepare_sections(
-    pdf_path: Path = typer.Option(..., exists=True, dir_okay=False, readable=True, help="Technical book PDF to split into study-ready sections."),
+    pdf_path: Path = typer.Option(..., exists=True, dir_okay=False, readable=True, help="Technical book PDF to split into study-ready chapter files."),
     config: Path = typer.Option(Path("book_to_vault.toml"), dir_okay=False, readable=True),
     book_title: str | None = typer.Option(None, help="Optional book title override."),
     author: str | None = typer.Option(None, help="Optional author override."),
     output_dir: Path | None = typer.Option(None, file_okay=False, help="Optional output directory inside this app repo."),
 ) -> None:
-    """Prepare chat-ready section files from a PDF inside this app repo."""
+    """Prepare chat-ready chapter files from a PDF inside this app repo."""
 
     try:
         chunks = _pipeline(config).prepare_sections(
@@ -204,7 +204,7 @@ def prepare_sections(
     except BookToVaultError as exc:
         _handle_error(exc)
 
-    typer.echo(f"Prepared {len(chunks)} section file(s):")
+    typer.echo(f"Prepared {len(chunks)} chapter file(s):")
     for chunk in chunks:
         typer.echo(
             f"- {chunk.output_path} "

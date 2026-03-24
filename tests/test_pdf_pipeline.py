@@ -17,7 +17,7 @@ from book_to_vault.config import (
     WorkspaceConfig,
 )
 from book_to_vault.models import PdfPage
-from book_to_vault.pdf_pipeline import _chunk_by_headings, _fallback_chunks, detect_headings
+from book_to_vault.pdf_pipeline import _chunk_by_headings, _fallback_chunks, _output_path_for_chunk, detect_headings
 
 
 def build_pdf_test_config(root: Path) -> AppConfig:
@@ -84,7 +84,7 @@ class PdfPipelineHeuristicsTests(unittest.TestCase):
         self.assertTrue(any(heading.kind == "chapter" for heading in headings))
         self.assertTrue(any(heading.kind == "section" for heading in headings))
 
-    def test_chunk_by_headings_preserves_section_boundaries(self) -> None:
+    def test_chunk_by_headings_preserves_chapter_boundaries(self) -> None:
         pages = [
             PdfPage(
                 page_number=1,
@@ -99,6 +99,12 @@ class PdfPipelineHeuristicsTests(unittest.TestCase):
                         "1.2 Context Windows and Recall",
                         "",
                         "Context windows constrain active memory while retrieval keeps recall targeted over long passages of text for the test case.",
+                        "",
+                        "Chapter 2 Retrieval",
+                        "",
+                        "2.1 Retrieval and External Memory",
+                        "",
+                        "Retrieval lets the system reintroduce only the information needed for the current chapter-level study pass.",
                     ]
                 ),
             )
@@ -106,8 +112,10 @@ class PdfPipelineHeuristicsTests(unittest.TestCase):
         report = type("Report", (), {"confidence": "high"})
         chunks = _chunk_by_headings(pages, report, self.config)
         self.assertEqual(len(chunks), 2)
-        self.assertEqual(chunks[0].section_number, "1.1")
-        self.assertEqual(chunks[1].section_number, "1.2")
+        self.assertEqual(chunks[0].chapter_number, 1)
+        self.assertEqual(chunks[1].chapter_number, 2)
+        self.assertIsNone(chunks[0].section_number)
+        self.assertIn("1.2 Context Windows and Recall", chunks[0].text)
 
     def test_fallback_chunking_runs_without_headings(self) -> None:
         pages = [
@@ -116,3 +124,26 @@ class PdfPipelineHeuristicsTests(unittest.TestCase):
         ]
         chunks = _fallback_chunks(pages, self.config)
         self.assertGreaterEqual(len(chunks), 2)
+
+    def test_output_path_is_flat_chapter_filename(self) -> None:
+        chunk = _chunk_by_headings(
+            [
+                PdfPage(
+                    page_number=1,
+                    text="\n".join(
+                        [
+                            "Chapter 1 Prompting Foundations",
+                            "",
+                            "1.1 What Inference Engineering Optimizes",
+                            "",
+                            "Inference engineering is about shaping runtime behavior.",
+                        ]
+                    ),
+                )
+            ],
+            type("Report", (), {"confidence": "high"}),
+            self.config,
+        )[0]
+        output_path = _output_path_for_chunk(self.config.workspace.processed_dir, chunk, 1)
+        self.assertEqual(output_path.name, "chapter01.md")
+        self.assertEqual(output_path.parent, self.config.workspace.processed_dir)
